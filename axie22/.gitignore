@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# generated at deploy time by scripts/fetch-contributions.mjs
+/public/github-contributions.json

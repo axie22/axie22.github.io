@@ -7,11 +7,12 @@ import { Github } from "lucide-react";
 import { resumeData } from "@/data/resume";
 import {
   buildGrid,
-  contributionsUrl,
+  CONTRIBUTIONS_URL,
   formatDay,
   LEVEL_COLORS,
   levelFor,
   parseContributions,
+  parseGeneratedAt,
   type Contribution,
   type Level,
 } from "@/lib/github-contributions";
@@ -23,7 +24,10 @@ const LEFT = 30; // room for Mon / Wed / Fri labels
 const TOP = 18; // room for month labels
 const SKELETON_WEEKS = 53;
 
-type State = { status: "loading" } | { status: "ready"; data: Contribution[] } | { status: "error" };
+type State =
+  | { status: "loading" }
+  | { status: "ready"; data: Contribution[]; generatedAt: string | null }
+  | { status: "error" };
 
 export const GitHubStats = () => {
   const githubUsername = resumeData.personalInfo.contact.github.split("/").pop() ?? "";
@@ -31,17 +35,18 @@ export const GitHubStats = () => {
 
   useEffect(() => {
     const ctrl = new AbortController();
-    fetch(contributionsUrl(githubUsername), { signal: ctrl.signal })
+    // no-cache: revalidate with the server so a fresh deploy shows up without a hard refresh
+    fetch(CONTRIBUTIONS_URL, { signal: ctrl.signal, cache: "no-cache" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((json) => {
         const data = parseContributions(json);
-        setState(data ? { status: "ready", data } : { status: "error" });
+        setState(data ? { status: "ready", data, generatedAt: parseGeneratedAt(json) } : { status: "error" });
       })
       .catch((err) => {
         if ((err as Error).name !== "AbortError") setState({ status: "error" });
       });
     return () => ctrl.abort();
-  }, [githubUsername]);
+  }, []);
 
   const grid = useMemo(() => (state.status === "ready" ? buildGrid(state.data) : null), [state]);
 
@@ -63,7 +68,7 @@ export const GitHubStats = () => {
         <div className="w-full overflow-hidden rounded-xl border bg-card text-card-foreground">
           <div className="p-6 overflow-x-auto">
             {state.status === "error" ? (
-              // Fallback: the third-party API is down or changed shape, so show the old image-based chart.
+              // Fallback: the contributions file is missing or broken, so show the old image-based chart.
               <img
                 src={`https://ghchart.rshah.org/ffb454/${githubUsername}`}
                 alt="GitHub contribution graph"
@@ -73,7 +78,7 @@ export const GitHubStats = () => {
                 className="w-full min-w-[700px] [filter:invert(1)_hue-rotate(180deg)_brightness(1.6)_saturate(1.4)]"
               />
             ) : (
-              <ContributionGraph grid={grid} />
+              <ContributionGraph grid={grid} generatedAt={state.status === "ready" ? state.generatedAt : null} />
             )}
           </div>
         </div>
@@ -82,7 +87,17 @@ export const GitHubStats = () => {
   );
 };
 
-function ContributionGraph({ grid }: { grid: ReturnType<typeof buildGrid> | null }) {
+function formatUpdated(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function ContributionGraph({
+  grid,
+  generatedAt,
+}: {
+  grid: ReturnType<typeof buildGrid> | null;
+  generatedAt: string | null;
+}) {
   const weeks = grid?.weeks ?? Array.from({ length: SKELETON_WEEKS }, () => Array(7).fill(null));
   const width = LEFT + weeks.length * STEP;
   const height = TOP + 7 * STEP;
@@ -135,7 +150,10 @@ function ContributionGraph({ grid }: { grid: ReturnType<typeof buildGrid> | null
       </svg>
 
       <div className="mt-3 flex items-center justify-between gap-4 text-xs text-muted-foreground">
-        <span>{grid ? label : " "}</span>
+        <span>
+          {grid ? label : " "}
+          {grid && generatedAt && <span className="opacity-70"> · Updated {formatUpdated(generatedAt)}</span>}
+        </span>
         <span className="flex items-center gap-1.5" aria-hidden="true">
           Less
           {([0, 1, 2, 3, 4] as Level[]).map((l) => (
