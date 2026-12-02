@@ -1,7 +1,8 @@
 /**
  * Helpers for the GitHub contribution graph.
  *
- * Data comes from the public github-contributions API (no token needed), fetched in the browser.
+ * Data comes from /github-contributions.json, generated at deploy time by scripts/fetch-contributions.mjs
+ * from GitHub's GraphQL API (with a personal token, so private-repo contributions are counted).
  * We use our own fixed-count levels instead of GitHub's relative quartiles, so a 2–3 commit day
  * always reads as clearly active, regardless of how big the busiest days were.
  */
@@ -35,9 +36,14 @@ export const LEVEL_COLORS: Record<Level, string> = {
   4: "#ffb454",
 };
 
-const API = "https://github-contributions-api.jogruber.de/v4";
+/** Same-origin file written at deploy time (see scripts/fetch-contributions.mjs). */
+export const CONTRIBUTIONS_URL = "/github-contributions.json";
 
-export const contributionsUrl = (username: string) => `${API}/${encodeURIComponent(username)}?y=last`;
+/** ISO timestamp of when the data was fetched, if the file has one. */
+export function parseGeneratedAt(json: unknown): string | null {
+  const v = (json as { generatedAt?: unknown } | null)?.generatedAt;
+  return typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v : null;
+}
 
 /** Validates the API response; returns null if the shape isn't what we expect (caller falls back). */
 export function parseContributions(json: unknown): Contribution[] | null {
@@ -52,6 +58,8 @@ export function parseContributions(json: unknown): Contribution[] | null {
     if (typeof count !== "number" || !Number.isFinite(count) || count < 0) return null;
     out.push({ date, count });
   }
+  // A year of all zeros means the data is broken (this is how the old third-party API failed); fall back.
+  if (out.every((c) => c.count === 0)) return null;
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
